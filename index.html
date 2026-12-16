@@ -6,6 +6,13 @@
   <meta name="app-version" content="1.0.0" />
   <title>Paste to PDF — Local & Private Generator</title>
 
+  <!-- Inline SVG Favicon (prevents 404 on GitHub Pages) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M12 9h-2a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V11a2 2 0 00-2-2h-2m-8 0a2 2 0 002 2h4a2 2 0 002-2m-8 0a2 2 0 012-2h4a2 2 0 012 2m-6 10l2 2 4-4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+  />
+
   <!-- Inter Font -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -470,7 +477,7 @@
   <!-- Version History & Changelog Modal -->
   <div
     id="changelogModal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
     role="dialog"
     aria-modal="true"
     aria-labelledby="changelogModalTitle"
@@ -532,7 +539,7 @@
   <!-- Custom Confirmation Modal for "Clear All" -->
   <div
     id="confirmClearModal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4"
     role="dialog"
     aria-modal="true"
     aria-labelledby="confirmModalTitle"
@@ -708,11 +715,51 @@
 
       // Application State
       let pages = []; // Array of { id, url, name, format, width, height, rotation }
-// ... existing code ... -->
+      let nextId = 1;
+      let draggedIndex = null;
+      let lightboxIndex = null;
+      let isGenerating = false;
+
+      // DOM References — Header & Theme
+      const headerPageCount = document.getElementById('headerPageCount');
+      const themeToggleBtn = document.getElementById('themeToggleBtn');
+      const sunIcon = document.getElementById('sunIcon');
+      const moonIcon = document.getElementById('moonIcon');
+
+      // DOM References — Input Zone
+      const dropZone = document.getElementById('dropZone');
+      const pasteClipboardBtn = document.getElementById('pasteClipboardBtn');
+      const selectFilesBtn = document.getElementById('selectFilesBtn');
+      const fileInput = document.getElementById('fileInput');
+
+      // DOM References — Export Settings
+      const pdfFilenameInput = document.getElementById('pdfFilenameInput');
+      const pageSizeSelect = document.getElementById('pageSizeSelect');
+      const marginsControlGroup = document.getElementById('marginsControlGroup');
+      const marginRange = document.getElementById('marginRange');
+      const marginNumber = document.getElementById('marginNumber');
+      const marginValueLabel = document.getElementById('marginValueLabel');
+      const qualityRange = document.getElementById('qualityRange');
+      const qualityLabel = document.getElementById('qualityLabel');
+      const losslessToggle = document.getElementById('losslessToggle');
+      const settingsHint = document.getElementById('settingsHint');
+      const clearAllBtn = document.getElementById('clearAllBtn');
+      const generatePdfBtn = document.getElementById('generatePdfBtn');
+      const pdfDownloadIcon = document.getElementById('pdfDownloadIcon');
+      const pdfLoadingSpinner = document.getElementById('pdfLoadingSpinner');
+      const generatePdfLabel = document.getElementById('generatePdfLabel');
+
+      // DOM References — Gallery & Modals
+      const galleryHeader = document.getElementById('galleryHeader');
+      const pageCountBadge = document.getElementById('pageCountBadge');
+      const pageGrid = document.getElementById('pageGrid');
+      const emptyState = document.getElementById('emptyState');
+      const confirmClearModal = document.getElementById('confirmClearModal');
+      const cancelClearBtn = document.getElementById('cancelClearBtn');
       const confirmClearBtn = document.getElementById('confirmClearBtn');
       const toastContainer = document.getElementById('toastContainer');
 
-      // Version Tracking & Changelog Modal DOM References
+      // DOM References — Version Tracking & Changelog Modal
       const headerVersionBadge = document.getElementById('headerVersionBadge');
       const footerVersionBadge = document.getElementById('footerVersionBadge');
       const changelogModal = document.getElementById('changelogModal');
@@ -721,8 +768,84 @@
       const closeChangelogBtn = document.getElementById('closeChangelogBtn');
       const closeChangelogFooterBtn = document.getElementById('closeChangelogFooterBtn');
 
-      // Lightbox DOM References
-// ... existing code ... -->
+      // DOM References — Lightbox
+      const lightboxModal = document.getElementById('lightboxModal');
+      const lightboxBackdrop = document.getElementById('lightboxBackdrop');
+      const lightboxCounter = document.getElementById('lightboxCounter');
+      const lightboxTitle = document.getElementById('lightboxTitle');
+      const lightboxDimensions = document.getElementById('lightboxDimensions');
+      const lightboxImage = document.getElementById('lightboxImage');
+      const lightboxCloseBtn = document.getElementById('lightboxCloseBtn');
+      const lightboxPrevBtn = document.getElementById('lightboxPrevBtn');
+      const lightboxNextBtn = document.getElementById('lightboxNextBtn');
+      const lightboxCopyBtn = document.getElementById('lightboxCopyBtn');
+      const lightboxRotateBtn = document.getElementById('lightboxRotateBtn');
+      const lightboxDeleteBtn = document.getElementById('lightboxDeleteBtn');
+
+      // -----------------------------------------------------------------------
+      // Utility Helpers
+      // -----------------------------------------------------------------------
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function showToast(message, type = 'info') {
+        const styles = {
+          success: 'bg-emerald-600 text-white border-emerald-500',
+          error: 'bg-rose-600 text-white border-rose-500',
+          warning: 'bg-amber-500 text-slate-950 border-amber-400',
+          info: 'bg-slate-900 dark:bg-slate-800 text-white border-slate-700',
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border text-sm font-medium shadow-lg ${styles[type] || styles.info}`;
+        toast.setAttribute('role', 'status');
+        toast.textContent = message;
+
+        toastContainer.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+          setTimeout(() => toast.remove(), 260);
+        }, 3400);
+      }
+
+      function getRotatedDimensions(page) {
+        const isQuarterTurn = page.rotation % 180 !== 0;
+        return {
+          width: isQuarterTurn ? page.height : page.width,
+          height: isQuarterTurn ? page.width : page.height,
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // Dark / Light Theme Management
+      // -----------------------------------------------------------------------
+      function syncThemeIcons() {
+        const isDark = document.documentElement.classList.contains('dark');
+        sunIcon.classList.toggle('hidden', !isDark);
+        moonIcon.classList.toggle('hidden', isDark);
+      }
+
+      function toggleTheme() {
+        const isDark = document.documentElement.classList.toggle('dark');
+        const nextTheme = isDark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', nextTheme);
+        try {
+          localStorage.setItem('paste-to-pdf-theme', nextTheme);
+        } catch (e) {
+          // Ignore storage access errors
+        }
+        syncThemeIcons();
+      }
+
       themeToggleBtn.addEventListener('click', toggleTheme);
       syncThemeIcons();
 
@@ -767,7 +890,7 @@
 
       function closeChangelogModal() {
         changelogModal.classList.add('hidden');
-        if (lightboxIndex === null) {
+        if (lightboxIndex === null && confirmClearModal.classList.contains('hidden')) {
           document.body.classList.remove('overflow-hidden');
         }
       }
@@ -784,13 +907,591 @@
 
       // -----------------------------------------------------------------------
       // Export Settings Controls (Margins & Quality)
-// ... existing code ... -->
+      // -----------------------------------------------------------------------
+      function updateMarginsState() {
+        const isFit = pageSizeSelect.value === 'fit';
+        marginsControlGroup.classList.toggle('opacity-45', isFit);
+        marginsControlGroup.classList.toggle('pointer-events-none', isFit);
+        marginRange.disabled = isFit;
+        marginNumber.disabled = isFit;
+        marginValueLabel.textContent = isFit ? 'N/A (Fit)' : `${marginRange.value} mm`;
+
+        if (isFit) {
+          settingsHint.textContent = 'Each PDF page will match its image dimensions exactly.';
+        } else {
+          const sizeName = pageSizeSelect.value === 'a4' ? 'A4' : 'US Letter';
+          settingsHint.textContent = `Images will be centered on ${sizeName} pages with ${marginRange.value} mm margins and auto orientation.`;
+        }
+      }
+
+      function syncMarginValue(rawValue) {
+        const clamped = Math.max(0, Math.min(40, Number.parseInt(rawValue, 10) || 0));
+        marginRange.value = String(clamped);
+        marginNumber.value = String(clamped);
+        updateMarginsState();
+      }
+
+      function updateQualityState() {
+        const isLossless = losslessToggle.checked;
+        qualityRange.disabled = isLossless;
+        qualityRange.classList.toggle('opacity-45', isLossless);
+
+        if (isLossless) {
+          qualityLabel.textContent = 'Lossless PNG';
+          return;
+        }
+
+        const val = Number.parseInt(qualityRange.value, 10);
+        let descriptor = 'High';
+        if (val <= 40) descriptor = 'Small File';
+        else if (val <= 70) descriptor = 'Balanced';
+        else if (val >= 95) descriptor = 'Maximum';
+
+        qualityLabel.textContent = `${val}% — ${descriptor}`;
+      }
+
+      pageSizeSelect.addEventListener('change', updateMarginsState);
+      marginRange.addEventListener('input', (e) => syncMarginValue(e.target.value));
+      marginNumber.addEventListener('change', (e) => syncMarginValue(e.target.value));
+      qualityRange.addEventListener('input', updateQualityState);
+      losslessToggle.addEventListener('change', updateQualityState);
+
+      updateMarginsState();
+      updateQualityState();
+
+      // -----------------------------------------------------------------------
+      // Image Ingestion (Clipboard, Drag & Drop, File Input)
+      // -----------------------------------------------------------------------
+      function loadImageMetadata(blob) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            resolve({
+              url,
+              width: img.naturalWidth,
+              height: img.naturalHeight,
+            });
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('Could not decode image.'));
+          };
+          img.src = url;
+        });
+      }
+
+      async function addImageFiles(files, sourceLabel = 'image') {
+        const imageFiles = Array.from(files).filter((file) => file && file.type.startsWith('image/'));
+        if (imageFiles.length === 0) {
+          showToast('No supported images were found.', 'warning');
+          return;
+        }
+
+        let addedCount = 0;
+        for (const file of imageFiles) {
+          try {
+            const meta = await loadImageMetadata(file);
+            const fallbackName = `Pasted Image ${nextId}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+            pages.push({
+              id: nextId++,
+              url: meta.url,
+              name: file.name || fallbackName,
+              format: file.type,
+              width: meta.width,
+              height: meta.height,
+              rotation: 0,
+            });
+            addedCount++;
+          } catch (err) {
+            console.error('Failed to load image:', err);
+          }
+        }
+
+        if (addedCount > 0) {
+          renderPages();
+          showToast(
+            addedCount === 1
+              ? `Added 1 ${sourceLabel}.`
+              : `Added ${addedCount} ${sourceLabel}s.`,
+            'success'
+          );
+        } else {
+          showToast('Could not read the selected image(s).', 'error');
+        }
+      }
+
+      // Global Paste Listener (Ctrl+V / Cmd+V)
+      window.addEventListener('paste', async (event) => {
+        const items = event.clipboardData && event.clipboardData.items;
+        if (!items || items.length === 0) return;
+
+        const imageBlobs = [];
+        for (const item of items) {
+          if (item.type && item.type.startsWith('image/')) {
+            const blob = item.getAsFile();
+            if (blob) imageBlobs.push(blob);
+          }
+        }
+
+        if (imageBlobs.length > 0) {
+          event.preventDefault();
+          await addImageFiles(imageBlobs, 'clipboard image');
+        }
+      });
+
+      // Dedicated "Paste from Clipboard" Button
+      pasteClipboardBtn.addEventListener('click', async () => {
+        if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+          showToast('Your browser restricts clipboard reading. Press Ctrl+V / Cmd+V directly instead.', 'warning');
+          return;
+        }
+
+        try {
+          const clipboardItems = await navigator.clipboard.read();
+          const imageBlobs = [];
+
+          for (const item of clipboardItems) {
+            const imageType = item.types.find((type) => type.startsWith('image/'));
+            if (imageType) {
+              const blob = await item.getType(imageType);
+              imageBlobs.push(blob);
+            }
+          }
+
+          if (imageBlobs.length === 0) {
+            showToast('No image found in your clipboard. Copy an image first.', 'warning');
+            return;
+          }
+
+          await addImageFiles(imageBlobs, 'clipboard image');
+        } catch (err) {
+          console.error('Clipboard read error:', err);
+          if (err && err.name === 'NotAllowedError') {
+            showToast('Clipboard permission denied. You can always press Ctrl+V / Cmd+V instead.', 'warning');
+          } else {
+            showToast('Could not access clipboard. Press Ctrl+V / Cmd+V directly instead.', 'warning');
+          }
+        }
+      });
+
+      // File Picker
+      selectFilesBtn.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', async (event) => {
+        if (event.target.files && event.target.files.length > 0) {
+          await addImageFiles(event.target.files, 'image');
+          fileInput.value = '';
+        }
+      });
+
+      // Drag & Drop Files onto Dropzone
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        dropZone.addEventListener(evtName, (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dropZone.classList.add('border-indigo-500', 'bg-indigo-500/5');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evtName) => {
+        dropZone.addEventListener(evtName, (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+        });
+      });
+
+      dropZone.addEventListener('drop', async (event) => {
+        const files = event.dataTransfer && event.dataTransfer.files;
+        if (files && files.length > 0) {
+          await addImageFiles(files, 'image');
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // Canvas Rendering Helper (Handles Rotation + Background Fill)
+      // -----------------------------------------------------------------------
+      function renderPageToCanvas(page, { fillWhite = false } = {}) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            const radians = (page.rotation * Math.PI) / 180;
+            const isQuarterTurn = page.rotation % 180 !== 0;
+            const canvasWidth = isQuarterTurn ? img.naturalHeight : img.naturalWidth;
+            const canvasHeight = isQuarterTurn ? img.naturalWidth : img.naturalHeight;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas 2D context is unavailable.'));
+              return;
+            }
+
+            if (fillWhite) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+            }
+
+            ctx.translate(canvasWidth / 2, canvasHeight / 2);
+            ctx.rotate(radians);
+            ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+
+            resolve(canvas);
+          };
+          img.onerror = () => reject(new Error('Failed to load image for processing.'));
+          img.src = page.url;
+        });
+      }
+
+      // Copy Individual Image to Clipboard (with current rotation)
+      async function copyPageToClipboard(index) {
+        const page = pages[index];
+        if (!page) return;
+
+        if (!navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof ClipboardItem === 'undefined') {
+          showToast('Your browser does not support copying images via Clipboard API.', 'warning');
+          return;
+        }
+
+        try {
+          const canvas = await renderPageToCanvas(page, { fillWhite: false });
+          const blob = await new Promise((resolve, reject) => {
+            canvas.toBlob((result) => {
+              if (result) resolve(result);
+              else reject(new Error('Failed to encode PNG blob.'));
+            }, 'image/png');
+          });
+
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          showToast(`Page ${index + 1} copied to clipboard.`, 'success');
+        } catch (err) {
+          console.error('Copy to clipboard error:', err);
+          showToast('Could not copy image to clipboard. Check browser permissions.', 'error');
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Page Operations (Reorder, Rotate, Delete, Clear All)
+      // -----------------------------------------------------------------------
+      function movePage(fromIndex, toIndex) {
+        if (toIndex < 0 || toIndex >= pages.length || fromIndex === toIndex) return;
+        const [moved] = pages.splice(fromIndex, 1);
+        pages.splice(toIndex, 0, moved);
+        renderPages();
+      }
+
+      function rotatePage(index) {
+        const page = pages[index];
+        if (!page) return;
+        page.rotation = (page.rotation + 90) % 360;
+        renderPages();
+        if (lightboxIndex === index) {
+          updateLightboxView();
+        }
+      }
+
+      function deletePage(index) {
+        const page = pages[index];
+        if (!page) return;
+        URL.revokeObjectURL(page.url);
+        pages.splice(index, 1);
+        renderPages();
+
+        if (lightboxIndex !== null) {
+          if (pages.length === 0) {
+            closeLightbox();
+          } else {
+            lightboxIndex = Math.min(lightboxIndex, pages.length - 1);
+            updateLightboxView();
+          }
+        }
+      }
+
+      function openConfirmClearModal() {
+        confirmClearModal.classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+      }
+
+      function closeConfirmClearModal() {
+        confirmClearModal.classList.add('hidden');
+        if (lightboxIndex === null && changelogModal.classList.contains('hidden')) {
+          document.body.classList.remove('overflow-hidden');
+        }
+      }
+
+      clearAllBtn.addEventListener('click', openConfirmClearModal);
+      cancelClearBtn.addEventListener('click', closeConfirmClearModal);
+      confirmClearModal.addEventListener('click', (event) => {
+        if (event.target === confirmClearModal) closeConfirmClearModal();
+      });
+
+      confirmClearBtn.addEventListener('click', () => {
+        pages.forEach((p) => URL.revokeObjectURL(p.url));
+        pages = [];
+        closeConfirmClearModal();
+        closeLightbox();
+        renderPages();
+        showToast('All pages cleared.', 'info');
+      });
+
+      // -----------------------------------------------------------------------
+      // Render Page Gallery
+      // -----------------------------------------------------------------------
+      function renderPages() {
+        const count = pages.length;
+        headerPageCount.textContent = count === 1 ? '1 image' : `${count} images`;
+        pageCountBadge.textContent = count === 1 ? '1 page' : `${count} pages`;
+
+        const hasPages = count > 0;
+        galleryHeader.classList.toggle('hidden', !hasPages);
+        emptyState.classList.toggle('hidden', hasPages);
+        clearAllBtn.disabled = !hasPages;
+        generatePdfBtn.disabled = !hasPages || isGenerating;
+
+        pageGrid.innerHTML = '';
+
+        pages.forEach((page, index) => {
+          const dims = getRotatedDimensions(page);
+          const isQuarterTurn = page.rotation % 180 !== 0;
+
+          const card = document.createElement('article');
+          card.draggable = true;
+          card.dataset.index = String(index);
+          card.className = 'surface border rounded-2xl overflow-hidden flex flex-col transition-all duration-150 group';
+
+          // Drag-and-drop card reordering handlers
+          card.addEventListener('dragstart', (event) => {
+            draggedIndex = index;
+            card.classList.add('card-dragging');
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', String(index));
+          });
+
+          card.addEventListener('dragover', (event) => {
+            event.preventDefault();
+            if (draggedIndex !== null && draggedIndex !== index) {
+              card.classList.add('card-drag-over');
+            }
+          });
+
+          card.addEventListener('dragleave', () => {
+            card.classList.remove('card-drag-over');
+          });
+
+          card.addEventListener('drop', (event) => {
+            event.preventDefault();
+            card.classList.remove('card-drag-over');
+            if (draggedIndex !== null && draggedIndex !== index) {
+              movePage(draggedIndex, index);
+            }
+            draggedIndex = null;
+          });
+
+          card.addEventListener('dragend', () => {
+            draggedIndex = null;
+            card.classList.remove('card-dragging', 'card-drag-over');
+          });
+
+          card.innerHTML = `
+            <!-- Card Preview Area (Click to open fullscreen lightbox) -->
+            <div
+              data-action="preview"
+              title="Click to view fullscreen"
+              class="relative h-48 surface-alt flex items-center justify-center p-3 overflow-hidden cursor-zoom-in select-none"
+            >
+              <span class="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-slate-900/75 text-white text-xs font-semibold backdrop-blur-xs">
+                Page ${index + 1}
+              </span>
+
+              <div class="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/15 transition-colors flex items-center justify-center pointer-events-none z-10">
+                <span class="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-full bg-slate-900/75 text-white shadow-md">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
+                  </svg>
+                </span>
+              </div>
+
+              <img
+                src="${page.url}"
+                alt="${escapeHtml(page.name)}"
+                style="transform: rotate(${page.rotation}deg)${isQuarterTurn ? ' scale(0.76)' : ''};"
+                class="max-h-full max-w-full object-contain rounded transition-transform duration-200 pointer-events-none"
+              />
+            </div>
+
+            <!-- Card Metadata & Action Buttons -->
+            <div class="p-3.5 flex flex-col gap-3 flex-1 justify-between border-t border-theme">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-main truncate" title="${escapeHtml(page.name)}">
+                  ${escapeHtml(page.name)}
+                </p>
+                <p class="text-[11px] text-dim mt-0.5">
+                  ${dims.width} &times; ${dims.height} px${page.rotation ? ` &middot; ${page.rotation}&deg;` : ''}
+                </p>
+              </div>
+
+              <div class="flex items-center justify-between gap-1 pt-2 border-t border-theme">
+                <!-- Reorder Arrows -->
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-action="move-left"
+                    title="Move page earlier"
+                    aria-label="Move page earlier"
+                    ${index === 0 ? 'disabled' : ''}
+                    class="p-1.5 rounded-lg text-sub hover:text-main hover:bg-slate-500/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-action="move-right"
+                    title="Move page later"
+                    aria-label="Move page later"
+                    ${index === count - 1 ? 'disabled' : ''}
+                    class="p-1.5 rounded-lg text-sub hover:text-main hover:bg-slate-500/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                </div>
+
+                <!-- Copy, Rotate, Delete -->
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-action="copy"
+                    title="Copy image to clipboard"
+                    aria-label="Copy image to clipboard"
+                    class="p-1.5 rounded-lg text-sub hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-500/10 transition-colors cursor-pointer"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-action="rotate"
+                    title="Rotate 90° clockwise"
+                    aria-label="Rotate 90 degrees clockwise"
+                    class="p-1.5 rounded-lg text-sub hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-500/10 transition-colors cursor-pointer"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-action="delete"
+                    title="Delete page"
+                    aria-label="Delete page"
+                    class="p-1.5 rounded-lg text-sub hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+
+          // Wire card actions
+          card.querySelector('[data-action="preview"]').addEventListener('click', () => openLightbox(index));
+          card.querySelector('[data-action="move-left"]').addEventListener('click', () => movePage(index, index - 1));
+          card.querySelector('[data-action="move-right"]').addEventListener('click', () => movePage(index, index + 1));
+          card.querySelector('[data-action="copy"]').addEventListener('click', () => copyPageToClipboard(index));
+          card.querySelector('[data-action="rotate"]').addEventListener('click', () => rotatePage(index));
+          card.querySelector('[data-action="delete"]').addEventListener('click', () => deletePage(index));
+
+          pageGrid.appendChild(card);
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // Fullscreen Image Lightbox
+      // -----------------------------------------------------------------------
+      function updateLightboxView() {
+        if (lightboxIndex === null || !pages[lightboxIndex]) return;
+
+        const page = pages[lightboxIndex];
+        const dims = getRotatedDimensions(page);
+        const isQuarterTurn = page.rotation % 180 !== 0;
+
+        lightboxCounter.textContent = `Page ${lightboxIndex + 1} of ${pages.length}`;
+        lightboxTitle.textContent = page.name;
+        lightboxDimensions.textContent = `${dims.width} × ${dims.height} px${page.rotation ? ` · Rotated ${page.rotation}°` : ''}`;
+
+        lightboxImage.src = page.url;
+        lightboxImage.alt = page.name;
+        lightboxImage.style.transform = `rotate(${page.rotation}deg)`;
+        lightboxImage.style.maxWidth = isQuarterTurn ? '70vh' : '86vw';
+        lightboxImage.style.maxHeight = isQuarterTurn ? '80vw' : '74vh';
+
+        lightboxPrevBtn.disabled = lightboxIndex === 0;
+        lightboxNextBtn.disabled = lightboxIndex === pages.length - 1;
+      }
+
+      function openLightbox(index) {
+        if (index < 0 || index >= pages.length) return;
+        lightboxIndex = index;
+        updateLightboxView();
+        lightboxModal.classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+      }
+
+      function closeLightbox() {
+        lightboxIndex = null;
+        lightboxModal.classList.add('hidden');
+        lightboxImage.src = '';
+        if (changelogModal.classList.contains('hidden') && confirmClearModal.classList.contains('hidden')) {
+          document.body.classList.remove('overflow-hidden');
+        }
+      }
+
+      function navigateLightbox(delta) {
+        if (lightboxIndex === null) return;
+        const nextIdx = lightboxIndex + delta;
+        if (nextIdx >= 0 && nextIdx < pages.length) {
+          lightboxIndex = nextIdx;
+          updateLightboxView();
+        }
+      }
+
+      lightboxCloseBtn.addEventListener('click', closeLightbox);
+      lightboxPrevBtn.addEventListener('click', () => navigateLightbox(-1));
+      lightboxNextBtn.addEventListener('click', () => navigateLightbox(1));
+      lightboxCopyBtn.addEventListener('click', () => {
+        if (lightboxIndex !== null) copyPageToClipboard(lightboxIndex);
+      });
+      lightboxRotateBtn.addEventListener('click', () => {
+        if (lightboxIndex !== null) rotatePage(lightboxIndex);
+      });
+      lightboxDeleteBtn.addEventListener('click', () => {
+        if (lightboxIndex !== null) deletePage(lightboxIndex);
+      });
+      lightboxBackdrop.addEventListener('click', (event) => {
+        if (event.target === lightboxBackdrop) closeLightbox();
+      });
+
+      // Global Keyboard Shortcuts for Modals & Lightbox
       window.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !changelogModal.classList.contains('hidden')) {
           closeChangelogModal();
           return;
         }
+        if (event.key === 'Escape' && !confirmClearModal.classList.contains('hidden')) {
+          closeConfirmClearModal();
+          return;
+        }
         if (lightboxIndex === null) return;
+
         if (event.key === 'Escape') {
           closeLightbox();
         } else if (event.key === 'ArrowLeft') {
@@ -801,7 +1502,97 @@
           navigateLightbox(1);
         }
       });
-// ... existing code ... -->
+
+      // -----------------------------------------------------------------------
+      // Client-Side PDF Generation (jsPDF)
+      // -----------------------------------------------------------------------
+      async function generatePdf() {
+        if (pages.length === 0 || isGenerating) return;
+
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          showToast('jsPDF library failed to load. Check your internet connection and reload.', 'error');
+          return;
+        }
+
+        isGenerating = true;
+        generatePdfBtn.disabled = true;
+        pdfDownloadIcon.classList.add('hidden');
+        pdfLoadingSpinner.classList.remove('hidden');
+        generatePdfLabel.textContent = 'Generating...';
+
+        try {
+          const { jsPDF } = window.jspdf;
+          const pageSizeMode = pageSizeSelect.value; // 'fit' | 'a4' | 'letter'
+          const marginMm = Math.max(0, Math.min(40, Number.parseInt(marginRange.value, 10) || 0));
+          const isLossless = losslessToggle.checked;
+          const jpegQuality = Math.max(0.1, Math.min(1, (Number.parseInt(qualityRange.value, 10) || 85) / 100));
+
+          const PX_TO_MM = 25.4 / 96;
+          const STANDARD_SIZES = {
+            a4: { short: 210, long: 297 },
+            letter: { short: 215.9, long: 279.4 },
+          };
+
+          let doc = null;
+
+          for (let i = 0; i < pages.length; i++) {
+            const page = pages[i];
+            const canvas = await renderPageToCanvas(page, { fillWhite: !isLossless });
+            const imgWidthPx = canvas.width;
+            const imgHeightPx = canvas.height;
+            const isLandscape = imgWidthPx > imgHeightPx;
+            const orientation = isLandscape ? 'l' : 'p';
+
+            const mimeType = isLossless ? 'image/png' : 'image/jpeg';
+            const pdfImageFormat = isLossless ? 'PNG' : 'JPEG';
+            const dataUrl = isLossless
+              ? canvas.toDataURL(mimeType)
+              : canvas.toDataURL(mimeType, jpegQuality);
+
+            let pageWidthMm;
+            let pageHeightMm;
+            let drawX;
+            let drawY;
+            let drawW;
+            let drawH;
+
+            if (pageSizeMode === 'fit') {
+              pageWidthMm = imgWidthPx * PX_TO_MM;
+              pageHeightMm = imgHeightPx * PX_TO_MM;
+              drawX = 0;
+              drawY = 0;
+              drawW = pageWidthMm;
+              drawH = pageHeightMm;
+            } else {
+              const std = STANDARD_SIZES[pageSizeMode] || STANDARD_SIZES.a4;
+              pageWidthMm = isLandscape ? std.long : std.short;
+              pageHeightMm = isLandscape ? std.short : std.long;
+
+              const safeMargin = Math.min(marginMm, Math.min(pageWidthMm, pageHeightMm) / 2 - 5);
+              const usableW = Math.max(10, pageWidthMm - safeMargin * 2);
+              const usableH = Math.max(10, pageHeightMm - safeMargin * 2);
+
+              const scale = Math.min(usableW / imgWidthPx, usableH / imgHeightPx);
+              drawW = imgWidthPx * scale;
+              drawH = imgHeightPx * scale;
+              drawX = (pageWidthMm - drawW) / 2;
+              drawY = (pageHeightMm - drawH) / 2;
+            }
+
+            if (i === 0) {
+              doc = new jsPDF({
+                orientation,
+                unit: 'mm',
+                format: [pageWidthMm, pageHeightMm],
+                compress: true,
+              });
+            } else {
+              doc.addPage([pageWidthMm, pageHeightMm], orientation);
+            }
+
+            doc.addImage(dataUrl, pdfImageFormat, drawX, drawY, drawW, drawH, undefined, 'FAST');
+          }
+
           // Sanitize output filename
           let filename = (pdfFilenameInput.value || '').trim() || 'pasted-images.pdf';
           if (!filename.toLowerCase().endsWith('.pdf')) {
@@ -815,4 +1606,23 @@
 
           doc.save(filename);
           showToast(`PDF "${filename}" generated successfully.`, 'success');
-// ... existing code ... -->
+        } catch (err) {
+          console.error('PDF generation failed:', err);
+          showToast('An error occurred while generating the PDF.', 'error');
+        } finally {
+          isGenerating = false;
+          pdfDownloadIcon.classList.remove('hidden');
+          pdfLoadingSpinner.classList.add('hidden');
+          generatePdfLabel.textContent = 'Generate PDF';
+          generatePdfBtn.disabled = pages.length === 0;
+        }
+      }
+
+      generatePdfBtn.addEventListener('click', generatePdf);
+
+      // Initial render
+      renderPages();
+    })();
+  </script>
+</body>
+</html>
