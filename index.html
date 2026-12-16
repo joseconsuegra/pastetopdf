@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="app-version" content="1.0.0" />
+  <title>Paste to PDF — Local & Private Generator</title>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- jsPDF from CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Prevent theme flash on initial load -->
+  <script>
+    (function () {
+      try {
+        const savedTheme = localStorage.getItem('paste-to-pdf-theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const theme = savedTheme || (prefersDark ? 'dark' : 'light');
+        if (theme === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.setAttribute('data-theme', 'dark');
+        } else {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) {
+        // Ignore storage access errors in restricted environments
+      }
+    })();
+  </script>
+
+  <style>
+    /* Theme CSS Custom Properties */
+    :root {
+      --bg-page: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-surface-alt: #f1f5f9;
+      --bg-header: rgba(255, 255, 255, 0.88);
+      --border-subtle: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: #eef2ff;
+      --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 16px -4px rgba(15, 23, 42, 0.1);
+    }
+
+    [data-theme="dark"] {
+      --bg-page: #0b1120;
+      --bg-surface: #111827;
+      --bg-surface-alt: #1e293b;
+      --bg-header: rgba(17, 24, 39, 0.88);
+      --border-subtle: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 20px -4px rgba(0, 0, 0, 0.5);
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .surface {
+      background-color: var(--bg-surface);
+      border-color: var(--border-subtle);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .surface-alt {
+      background-color: var(--bg-surface-alt);
+    }
+
+    .header-glass {
+      background-color: var(--bg-header);
+      border-color: var(--border-subtle);
+    }
+
+    .text-main {
+      color: var(--text-primary);
+    }
+
+    .text-sub {
+      color: var(--text-secondary);
+    }
+
+    .text-dim {
+      color: var(--text-muted);
+    }
+
+    .border-theme {
+      border-color: var(--border-subtle);
+    }
+
+    .border-theme-strong {
+      border-color: var(--border-strong);
+    }
+
+    /* Toast entrance animation */
+    @keyframes toastIn {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .toast-enter {
+      animation: toastIn 0.22s ease-out forwards;
+    }
+
+    /* Visual feedback while dragging cards to reorder */
+    .card-dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+
+    .card-drag-over {
+      box-shadow: 0 0 0 2px var(--accent), var(--shadow-md);
+    }
+
+    /* Custom range slider styling */
+    input[type="range"] {
+      accent-color: var(--accent);
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/20 selection:text-indigo-600 dark:selection:text-indigo-300">
+
+  <!-- Top Navigation Header -->
+  <header class="header-glass backdrop-blur-md border-b sticky top-0 z-30 transition-colors">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+        </div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-lg font-bold tracking-tight text-main leading-tight">Paste to PDF</h1>
+          <button
+            id="headerVersionBadge"
+            type="button"
+            title="View Version History & Changelog"
+            aria-label="View Version History and Changelog"
+            class="px-2 py-0.5 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 text-indigo-600 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            v1.0.0
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Header Controls: Image Counter + Privacy Badge + Theme Toggle -->
+      <div class="flex items-center gap-2.5">
+        <span
+          id="headerPageCount"
+          class="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-xs font-semibold"
+        >
+          0 images
+        </span>
+
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          <span class="hidden sm:inline">100% Local &amp; Private — Processed in your browser</span>
+          <span class="sm:hidden">100% Local</span>
+        </div>
+
+        <button
+          id="themeToggleBtn"
+          type="button"
+          title="Toggle Dark / Light Mode"
+          aria-label="Toggle Dark or Light Mode"
+          class="p-2.5 rounded-xl border border-theme surface text-sub hover:text-main transition-colors cursor-pointer"
+        >
+          <!-- Sun icon (shown in dark mode) -->
+          <svg id="sunIcon" class="hidden w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <!-- Moon icon (shown in light mode) -->
+          <svg id="moonIcon" class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+    <!-- Input Dropzone (Clipboard + Drag & Drop + File Picker) -->
+    <section aria-label="Image input dropzone">
+      <div
+        id="dropZone"
+        class="relative surface border-2 border-dashed border-theme-strong hover:border-indigo-500 rounded-2xl p-6 sm:p-9 text-center transition-all duration-200"
+      >
+        <div class="max-w-xl mx-auto flex flex-col items-center">
+          <div class="w-13 h-13 p-3 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+
+          <h2 class="text-lg sm:text-xl font-semibold text-main mb-1.5">
+            Paste images anywhere with
+            <kbd class="px-2 py-0.5 text-xs font-semibold text-sub surface-alt border border-theme-strong rounded-md">Ctrl</kbd>
+            +
+            <kbd class="px-2 py-0.5 text-xs font-semibold text-sub surface-alt border border-theme-strong rounded-md">V</kbd>
+            <span class="text-dim font-normal text-sm mx-1">or</span>
+            <kbd class="px-2 py-0.5 text-xs font-semibold text-sub surface-alt border border-theme-strong rounded-md">⌘</kbd>
+            +
+            <kbd class="px-2 py-0.5 text-xs font-semibold text-sub surface-alt border border-theme-strong rounded-md">V</kbd>
+          </h2>
+          <p class="text-sm text-dim mb-6">
+            Drop PNG, JPEG, WebP, GIF, or BMP files here, or use the buttons below.
+          </p>
+
+          <!-- Primary Input Buttons -->
+          <div class="flex flex-wrap items-center justify-center gap-3 w-full">
+            <button
+              id="pasteClipboardBtn"
+              type="button"
+              class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-medium text-sm shadow-sm transition-all cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              Paste from Clipboard
+            </button>
+
+            <button
+              id="selectFilesBtn"
+              type="button"
+              class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl surface border border-theme-strong hover:border-indigo-500 text-main font-medium text-sm transition-all cursor-pointer"
+            >
+              <svg class="w-4 h-4 text-dim" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              Select Files
+            </button>
+
+            <input
+              id="fileInput"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/*"
+              multiple
+              class="hidden"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PDF Export Settings Toolbar -->
+    <section aria-label="PDF export settings" class="surface border rounded-2xl p-4 sm:p-5 space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Filename -->
+        <div>
+          <label for="pdfFilenameInput" class="block text-xs font-semibold text-dim uppercase tracking-wider mb-1.5">
+            Filename
+          </label>
+          <input
+            id="pdfFilenameInput"
+            type="text"
+            value="pasted-images.pdf"
+            placeholder="pasted-images.pdf"
+            class="w-full rounded-xl border border-theme-strong surface-alt px-3.5 py-2.5 text-sm text-main focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors"
+          />
+        </div>
+
+        <!-- Page Size -->
+        <div>
+          <label for="pageSizeSelect" class="block text-xs font-semibold text-dim uppercase tracking-wider mb-1.5">
+            Page Size
+          </label>
+          <select
+            id="pageSizeSelect"
+            class="w-full rounded-xl border border-theme-strong surface-alt px-3.5 py-2.5 text-sm text-main focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-colors cursor-pointer"
+          >
+            <option value="fit" selected>Fit to Image</option>
+            <option value="a4">A4 (Auto Orientation)</option>
+            <option value="letter">US Letter (Auto Orientation)</option>
+          </select>
+        </div>
+
+        <!-- Custom Margins (enabled for A4 / US Letter) -->
+        <div id="marginsControlGroup" class="transition-opacity">
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="marginRange" class="text-xs font-semibold text-dim uppercase tracking-wider">
+              Margins
+            </label>
+            <span id="marginValueLabel" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+              10 mm
+            </span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <input
+              id="marginRange"
+              type="range"
+              min="0"
+              max="40"
+              step="1"
+              value="10"
+              class="flex-1 cursor-pointer"
+            />
+            <input
+              id="marginNumber"
+              type="number"
+              min="0"
+              max="40"
+              value="10"
+              aria-label="Page margin in millimeters"
+              class="w-16 rounded-lg border border-theme-strong surface-alt px-2 py-1.5 text-xs text-center text-main focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            />
+          </div>
+        </div>
+
+        <!-- PDF Quality / Compression -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="qualityRange" class="text-xs font-semibold text-dim uppercase tracking-wider">
+              Quality
+            </label>
+            <span id="qualityLabel" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+              85% — High
+            </span>
+          </div>
+          <div class="space-y-1.5">
+            <input
+              id="qualityRange"
+              type="range"
+              min="10"
+              max="100"
+              step="5"
+              value="85"
+              class="w-full cursor-pointer"
+            />
+            <label class="inline-flex items-center gap-2 text-xs text-sub cursor-pointer select-none">
+              <input
+                id="losslessToggle"
+                type="checkbox"
+                class="rounded border-theme-strong text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+              />
+              <span>Lossless PNG mode (larger file)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Action Row -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-theme">
+        <p id="settingsHint" class="text-xs text-dim">
+          Each image will become one page in the generated PDF.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
+          <button
+            id="clearAllBtn"
+            type="button"
+            disabled
+            class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-theme-strong text-sub hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-400/50 hover:bg-rose-500/10 disabled:opacity-40 disabled:pointer-events-none text-sm font-medium transition-colors cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            Clear All
+          </button>
+
+          <button
+            id="generatePdfBtn"
+            type="button"
+            disabled
+            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] disabled:bg-slate-400/40 dark:disabled:bg-slate-700 disabled:text-slate-500 disabled:pointer-events-none text-white font-semibold text-sm shadow-sm transition-all cursor-pointer"
+          >
+            <svg id="pdfDownloadIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <svg id="pdfLoadingSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="generatePdfLabel">Generate PDF</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page Gallery Header -->
+    <div id="galleryHeader" class="hidden flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <h3 class="text-base font-semibold text-main">Pages</h3>
+        <span id="pageCountBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-xs font-semibold">
+          0 pages
+        </span>
+      </div>
+      <p class="text-xs text-dim hidden sm:block">
+        Drag cards or use arrows to reorder pages
+      </p>
+    </div>
+
+    <!-- Responsive Page Card Grid -->
+    <section
+      id="pageGrid"
+      aria-label="PDF pages list"
+      class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+    ></section>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="py-10 text-center">
+      <p class="text-sm text-dim">
+        No images added yet. Copy a screenshot and press <span class="font-semibold text-sub">Ctrl+V / Cmd+V</span>, click <span class="font-semibold text-sub">Paste from Clipboard</span>, or drop files above.
+      </p>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-theme surface mt-auto">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-dim">
+      <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+        <span>100% client-side processing powered by Canvas API &amp; jsPDF.</span>
+        <span class="hidden sm:inline">&middot;</span>
+        <button
+          id="footerVersionBadge"
+          type="button"
+          title="View Version History & Changelog"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md surface-alt border border-theme hover:border-indigo-500 text-sub hover:text-indigo-600 dark:hover:text-indigo-300 font-semibold transition-colors cursor-pointer"
+        >
+          v1.0.0
+        </button>
+      </div>
+      <span>No uploads · No tracking · Works offline once loaded</span>
+    </div>
+  </footer>
+
+  <!-- Version History & Changelog Modal -->
+  <div
+    id="changelogModal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="changelogModalTitle"
+  >
+    <div class="surface border rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-theme">
+        <div class="flex items-center gap-2.5">
+          <h4 id="changelogModalTitle" class="text-base font-semibold text-main">
+            Version History &amp; Changelog
+          </h4>
+          <span
+            id="changelogCurrentBadge"
+            class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-xs font-semibold"
+          >
+            v1.0.0
+          </span>
+        </div>
+        <button
+          id="closeChangelogBtn"
+          type="button"
+          title="Close (Esc)"
+          aria-label="Close Version History modal"
+          class="p-1.5 rounded-lg text-sub hover:text-main hover:bg-slate-500/10 transition-colors cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="px-6 py-4 overflow-y-auto space-y-5">
+        <!-- Semantic Versioning Note -->
+        <div class="p-3.5 rounded-xl surface-alt border border-theme text-xs text-sub leading-relaxed">
+          This project follows <span class="font-semibold text-main">Semantic Versioning</span>
+          (<code class="font-mono text-indigo-600 dark:text-indigo-400">MAJOR.MINOR.PATCH</code>):
+          major versions introduce breaking changes, minor versions add backward-compatible features,
+          and patch versions include bug fixes.
+        </div>
+
+        <!-- Dynamically Populated Changelog Entries -->
+        <div id="changelogList" class="space-y-4"></div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3.5 border-t border-theme flex items-center justify-end">
+        <button
+          id="closeChangelogFooterBtn"
+          type="button"
+          class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirmation Modal for "Clear All" -->
+  <div
+    id="confirmClearModal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="confirmModalTitle"
+  >
+    <div class="surface border rounded-2xl max-w-sm w-full p-6 shadow-xl">
+      <h4 id="confirmModalTitle" class="text-base font-semibold text-main mb-1.5">Clear all pages?</h4>
+      <p class="text-sm text-dim mb-5">
+        All pasted and uploaded images will be removed from the current list. This action cannot be undone.
+      </p>
+      <div class="flex items-center justify-end gap-2.5">
+        <button
+          id="cancelClearBtn"
+          type="button"
+          class="px-4 py-2 rounded-xl text-sm font-medium text-sub hover:bg-slate-500/10 transition-colors cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          id="confirmClearBtn"
+          type="button"
+          class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors cursor-pointer"
+        >
+          Yes, Clear All
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Image Lightbox Modal -->
+  <div
+    id="lightboxModal"
+    class="hidden fixed inset-0 z-50 flex flex-col bg-slate-950/92 backdrop-blur-sm select-none"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Fullscreen image viewer"
+  >
+    <!-- Lightbox Top Bar -->
+    <div class="flex items-center justify-between gap-4 px-4 sm:px-6 py-3.5 bg-slate-900/80 border-b border-slate-800 text-slate-100">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="lightboxCounter" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold shrink-0">
+          Page 1 of 1
+        </span>
+        <div class="min-w-0">
+          <p id="lightboxTitle" class="text-sm font-medium text-white truncate"></p>
+          <p id="lightboxDimensions" class="text-xs text-slate-400"></p>
+        </div>
+      </div>
+
+      <button
+        id="lightboxCloseBtn"
+        type="button"
+        title="Close (Esc)"
+        aria-label="Close fullscreen viewer"
+        class="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Lightbox Image Stage -->
+    <div
+      id="lightboxBackdrop"
+      class="relative flex-1 flex items-center justify-center p-4 sm:p-10 overflow-hidden"
+    >
+      <!-- Previous Image Button -->
+      <button
+        id="lightboxPrevBtn"
+        type="button"
+        title="Previous Image (Left Arrow)"
+        aria-label="Previous image"
+        class="absolute left-3 sm:left-6 z-10 p-3 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-white disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+      </button>
+
+      <!-- Fullscreen Image Preview -->
+      <img
+        id="lightboxImage"
+        src=""
+        alt="Fullscreen image preview"
+        class="object-contain rounded-lg shadow-2xl transition-transform duration-200 pointer-events-auto"
+      />
+
+      <!-- Next Image Button -->
+      <button
+        id="lightboxNextBtn"
+        type="button"
+        title="Next Image (Right Arrow)"
+        aria-label="Next image"
+        class="absolute right-3 sm:right-6 z-10 p-3 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-white disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Lightbox Bottom Action Bar -->
+    <div class="flex flex-wrap items-center justify-center gap-2.5 px-4 py-3.5 bg-slate-900/80 border-t border-slate-800">
+      <button
+        id="lightboxCopyBtn"
+        type="button"
+        title="Copy image to clipboard"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+        </svg>
+        Copy Image
+      </button>
+
+      <button
+        id="lightboxRotateBtn"
+        type="button"
+        title="Rotate 90° Clockwise"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium transition-colors cursor-pointer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        Rotate 90&deg;
+      </button>
+
+      <button
+        id="lightboxDeleteBtn"
+        type="button"
+        title="Delete Page"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-sm font-medium transition-colors cursor-pointer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+        Delete
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div
+    id="toastContainer"
+    class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"
+  ></div>
+
+  <script>
+    /**
+     * Paste to PDF — 100% client-side image-to-PDF web application.
+     * Supports clipboard paste, drag-and-drop, file selection, page reordering,
+     * rotation, custom margins, JPEG quality / lossless PNG export, and Dark Mode.
+     */
+    (function () {
+      // Version Tracking (Single Source of Truth — Semantic Versioning)
+      const APP_VERSION = '1.0.0';
+      const CHANGELOG = [
+        {
+          version: '1.0.0',
+          date: '2026-12-16',
+          title: 'Initial Release',
+          changes: [
+            'Instant global clipboard paste (Ctrl+V / Cmd+V), dedicated Paste from Clipboard button, drag-and-drop zone, and file picker.',
+            '100% client-side PDF generation via jsPDF with Fit to Image, A4, and US Letter (auto orientation) page sizes.',
+            'Custom page margins (0–40 mm), JPEG quality slider (10%–100%), and Lossless PNG export mode.',
+            'Interactive page grid with drag-and-drop reordering, arrow buttons, 90° rotation, individual copy-to-clipboard, and Clear All confirmation.',
+            'Fullscreen image lightbox viewer with keyboard navigation, live rotation, copy, and delete controls.',
+            'Light and Dark Mode with automatic system theme detection and localStorage persistence.',
+            'Version tracking with changelog modal and embedded PDF creator metadata.',
+          ],
+        },
+      ];
+
+      // Application State
+      let pages = []; // Array of { id, url, name, format, width, height, rotation }
+// ... existing code ... -->
+      const confirmClearBtn = document.getElementById('confirmClearBtn');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Version Tracking & Changelog Modal DOM References
+      const headerVersionBadge = document.getElementById('headerVersionBadge');
+      const footerVersionBadge = document.getElementById('footerVersionBadge');
+      const changelogModal = document.getElementById('changelogModal');
+      const changelogCurrentBadge = document.getElementById('changelogCurrentBadge');
+      const changelogList = document.getElementById('changelogList');
+      const closeChangelogBtn = document.getElementById('closeChangelogBtn');
+      const closeChangelogFooterBtn = document.getElementById('closeChangelogFooterBtn');
+
+      // Lightbox DOM References
+// ... existing code ... -->
+      themeToggleBtn.addEventListener('click', toggleTheme);
+      syncThemeIcons();
+
+      // -----------------------------------------------------------------------
+      // Version Tracking & Changelog Modal
+      // -----------------------------------------------------------------------
+      function initVersionTracking() {
+        const versionText = `v${APP_VERSION}`;
+        headerVersionBadge.textContent = versionText;
+        footerVersionBadge.textContent = versionText;
+        changelogCurrentBadge.textContent = versionText;
+
+        const metaVersion = document.querySelector('meta[name="app-version"]');
+        if (metaVersion) {
+          metaVersion.setAttribute('content', APP_VERSION);
+        }
+
+        changelogList.innerHTML = CHANGELOG.map(
+          (entry) => `
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold">
+                    v${escapeHtml(entry.version)}
+                  </span>
+                  <h5 class="text-sm font-semibold text-main">${escapeHtml(entry.title)}</h5>
+                </div>
+                <time class="text-xs text-dim font-medium">${escapeHtml(entry.date)}</time>
+              </div>
+              <ul class="space-y-1.5 pl-4 list-disc text-sm text-sub">
+                ${entry.changes.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+              </ul>
+            </div>
+          `
+        ).join('');
+      }
+
+      function openChangelogModal() {
+        changelogModal.classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+      }
+
+      function closeChangelogModal() {
+        changelogModal.classList.add('hidden');
+        if (lightboxIndex === null) {
+          document.body.classList.remove('overflow-hidden');
+        }
+      }
+
+      headerVersionBadge.addEventListener('click', openChangelogModal);
+      footerVersionBadge.addEventListener('click', openChangelogModal);
+      closeChangelogBtn.addEventListener('click', closeChangelogModal);
+      closeChangelogFooterBtn.addEventListener('click', closeChangelogModal);
+      changelogModal.addEventListener('click', (event) => {
+        if (event.target === changelogModal) closeChangelogModal();
+      });
+
+      initVersionTracking();
+
+      // -----------------------------------------------------------------------
+      // Export Settings Controls (Margins & Quality)
+// ... existing code ... -->
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !changelogModal.classList.contains('hidden')) {
+          closeChangelogModal();
+          return;
+        }
+        if (lightboxIndex === null) return;
+        if (event.key === 'Escape') {
+          closeLightbox();
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          navigateLightbox(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          navigateLightbox(1);
+        }
+      });
+// ... existing code ... -->
+          // Sanitize output filename
+          let filename = (pdfFilenameInput.value || '').trim() || 'pasted-images.pdf';
+          if (!filename.toLowerCase().endsWith('.pdf')) {
+            filename += '.pdf';
+          }
+
+          // Embed app version in PDF metadata
+          doc.setProperties({
+            creator: `Paste to PDF v${APP_VERSION}`,
+          });
+
+          doc.save(filename);
+          showToast(`PDF "${filename}" generated successfully.`, 'success');
+// ... existing code ... -->
