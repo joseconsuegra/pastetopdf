@@ -11,16 +11,6 @@ Everything runs **100% locally**—no files are ever uploaded to a server, no si
 
 ---
 
-## Live Demo
-
-Once published with GitHub Pages, your app will be available at:
-
-```text
-https://<your-username>.github.io/<your-repo-name>/
-```
-
----
-
 ## Features
 
 ### Image Input
